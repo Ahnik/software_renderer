@@ -44,12 +44,11 @@ void gl::Context::init_zbuffer(const int width, const int height) {
     m_zbuffer = std::vector<double>(width * height, -std::numeric_limits<double>::max());
 }
 
-void gl::Context::rasterize(Triangle& clip, const IShader& shader, TGAImage& framebuffer) {
-    Triangle screen{};
-    for (std::size_t i = 0; i < 3; i++) {
-        clip[i] = clip[i] / clip[i].w;
-        screen[i] = m_viewport * clip[i];
-    }
+void gl::Context::rasterize(const Triangle& clip, const IShader& shader, TGAImage& framebuffer) {
+    std::array<Vec2, 3> screen{};
+    for (std::size_t i = 0; i < 3; i++)
+        screen[i] = (m_viewport * (clip[i] / clip[i].w)).xy();
+
     auto [bbminx, bbmaxx] = std::minmax({screen[0].x, screen[1].x, screen[2].x});
     auto [bbminy, bbmaxy] = std::minmax({screen[0].y, screen[1].y, screen[2].y});
 
@@ -62,7 +61,7 @@ void gl::Context::rasterize(Triangle& clip, const IShader& shader, TGAImage& fra
         for (int y = std::max<int>(0, bbminy); y <= std::min<int>(bbmaxy, framebuffer.height()-1); y++) {
             Vec3 barycentrics = inverseTranspose * Vec3(x, y, 1.0);
             if (barycentrics.x < 0 || barycentrics.y < 0 || barycentrics.z < 0) continue;
-            double z = dot(barycentrics, {clip[0].z, clip[1].z, clip[2].z});
+            double z = dot(barycentrics, {clip[0].z / clip[0].w, clip[1].z / clip[1].w, clip[2].z / clip[2].w});
             if (z <= m_zbuffer[x + y*framebuffer.width()]) continue;
             auto [discard, color] = shader.fragment(barycentrics);
             if (discard) continue;

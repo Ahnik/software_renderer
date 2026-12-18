@@ -29,9 +29,12 @@ namespace gl {
         Vec4 transformToEye(const Vec4& world)   const { return m_modelview * world; }
         Vec4 transformToClip(const Vec4& eye)    const { return m_perspective * eye; }
         Vec4 transformNormal(const Vec4& normal) const { return inverse(transpose(m_modelview)) * normal; }
+        Mat4 getObjectToScreenMatrix() const { return m_viewport * m_perspective * m_modelview; }
+        const std::vector<double> getZbuffer() const { return m_zbuffer; }
+        double getDepth(const int i) const { return m_zbuffer[i]; }
 
         // Function to rasterize a triangular primitive
-        void rasterize(Triangle& clip, const IShader& shader, TGAImage& framebuffer);
+        void rasterize(const Triangle& clip, const IShader& shader, TGAImage& framebuffer);
 
     private:
         // Z-Buffer

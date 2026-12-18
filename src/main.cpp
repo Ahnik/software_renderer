@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 #include <limits>
 #include "tgaimage.h"
 #include "vec.h"
@@ -15,6 +16,8 @@ constexpr TGAColor yellow = {  0, 200, 255, 255};
 
 constexpr std::size_t width  = 800;
 constexpr std::size_t height = 800;
+constexpr std::size_t shadow_width  = 8000;
+constexpr std::size_t shadow_height = 8000;
 
 template<std::integral N>
 double binpow(double a, N b) {
@@ -29,6 +32,22 @@ double binpow(double a, N b) {
     }
     return res;
 }
+
+struct BlankShader : IShader {
+    BlankShader(const Model& m, const gl::Context& g) : model(m), gl(g) {}
+
+    virtual Vec4 vertex(const int faceIndex, const int vertIndex) {
+        Vec4 v_eye = gl.transformToEye(model.getVertex(faceIndex, vertIndex));
+        return gl.transformToClip(v_eye);
+    }
+
+    virtual std::pair<bool, TGAColor> fragment(const Vec3& bar) const {
+        return {false, {255, 255, 255, 255}};
+    }
+
+    const Model& model;
+    const gl::Context& gl;
+};
 
 struct PhongShader : IShader {
     PhongShader(const Model& m, const gl::Context& g, const Vec3& l) : model(m), gl(g) {
@@ -118,5 +137,66 @@ int main(int argc, char** argv) {
     }
 
     framebuffer.write_tga_file("framebuffer.tga");
+    Mat4 M = inverse(gl.getObjectToScreenMatrix());
+    const std::vector<double> zbuffer = { gl.getZbuffer() };
+
+    // shadow mapping pass
+    TGAImage shadowmap(shadow_width, shadow_height, TGAImage::RGB, {177, 195, 209, 255});
+    std::vector<bool> mask(width * height, false);
+    camera.x = shadow_width/16, camera.y = shadow_height/16, camera.w = shadow_width*7/8, camera.h = shadow_height*7/8;
+    camera.eye = light;
+    camera.distance = modulus(camera.eye - camera.center);
+    gl.init_zbuffer(shadow_width, shadow_height);
+    gl.lookat(camera.eye, camera.center, camera.up);
+    gl.init_perspective(camera.distance);
+    gl.init_viewport(camera.x, camera.y, camera.w, camera.h);
+
+    for (int m = 1; m < argc; m++) {
+        try {
+            Model model(argv[m]);
+            BlankShader shader(model, gl);
+            for (std::size_t i = 0; i < model.getFaceCount(); i++) {
+                Triangle clip {};
+                for (std::size_t j = 0; j < model.getVertexCount(i)-2; j++) {
+                    clip[0] = shader.vertex(i, 0);
+                    clip[1] = shader.vertex(i, j+1);
+                    clip[2] = shader.vertex(i, j+2);
+                    gl.rasterize(clip, shader, shadowmap);
+                }
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "Error: " << e.what() << '\n';
+            return 1;
+        }
+    }
+
+    // post-processing
+    Mat4 N = gl.getObjectToScreenMatrix();
+    for (std::size_t x = 0; x < width; x++) {
+        for (std::size_t y = 0; y < height; y++) {
+            double z = zbuffer[x + y*width];
+            Vec4 fragment  = M * Vec4(x, y, z, 1.0);
+            Vec4 lightFrag = N * fragment;
+            lightFrag = lightFrag / lightFrag.w;
+            bool lit = 
+                (fragment.z < -100.0)                                                                                 ||          // it is in background
+                (lightFrag.x < 0 || lightFrag.x >= shadow_width) || (lightFrag.y < 0 || lightFrag.y >= shadow_height) ||          // it is out of bounds
+                (lightFrag.z > gl.getDepth(static_cast<int>(lightFrag.x) + static_cast<int>(lightFrag.y) * shadow_width) - 0.03); // it is lit
+            mask[x + y*width] = lit;
+        }
+    }
+
+    for (std::size_t x = 0; x < width; x++) {
+        for (std::size_t y = 0; y < height; y++) {
+            if (mask[x + y*width]) continue;
+            TGAColor color = framebuffer.get(x, y);
+            Vec3 a = Vec3(color[0], color[1], color[2]);
+            if (modulus(a) < 80.0) continue;
+            a = normalized(a) * 80.0;
+            framebuffer.set(x, y, { static_cast<unsigned char>(a[0]), static_cast<unsigned char>(a[1]), static_cast<unsigned char>(a[2]), 255 });
+        }
+    }
+    framebuffer.write_tga_file("shadow.tga");
+
     return 0;
 }

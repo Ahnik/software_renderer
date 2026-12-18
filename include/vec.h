@@ -115,6 +115,7 @@ struct Vec<4> {
     constexpr double& operator[](std::size_t i)       { assert(i < 4); return i ? (i == 1 ? y : (i == 2) ? z : w) : x; }
     constexpr double  operator[](std::size_t i) const { assert(i < 4); return i ? (i == 1 ? y : (i == 2) ? z : w) : x; }
     constexpr Vec3 xyz() const { return Vec3(x, y, z); }
+    constexpr Vec2 xy()  const { return Vec2(x, y); }
 };
 
 constexpr Vec3 cross(const Vec3& a, const Vec3& b) {
